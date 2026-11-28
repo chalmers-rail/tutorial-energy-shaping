@@ -4,7 +4,7 @@ This is the code for lab demo 3 in the course Structural dynamics control HT2026
 
 ## Instructions
 
-1. Go to (https://cloudpendulum.m2.chalmers.se:1443/)[https://cloudpendulum.m2.chalmers.se:1443/].
+1. Go to [https://cloudpendulum.m2.chalmers.se:1443/](https://cloudpendulum.m2.chalmers.se:1443/).
 2. Clone the repo using
 ```
 git clone https://github.com/chalmers-rail/tutorial-energy-shaping.git
