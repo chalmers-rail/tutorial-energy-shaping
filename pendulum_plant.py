@@ -305,8 +305,8 @@ class PendulumPlant:
             pass
 
 def plot_timeseries(T, X, U):
-    plt.plot(T, np.asarray(X).T[0], label="theta")
-    plt.plot(T, np.asarray(X).T[1], label="theta dot")
-    plt.plot(T, U, label="u")
+    plt.plot(T, np.asarray(X).T[0], label=r"$\theta$")
+    plt.plot(T, np.asarray(X).T[1], label=r"$\dot{\theta}$")
+    plt.plot(T, U, label=r"$u$")
     plt.legend(loc="best")
     plt.show()
