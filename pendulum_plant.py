@@ -10,6 +10,7 @@ import os
 import ast
 import time
 from misc import download_video
+from animation_player import PendulumAnimation
 from IPython.display import Video
 
 class PendulumPlant:
@@ -129,110 +130,58 @@ class PendulumPlant:
 
         return self.t_values, self.x_values, self.tau_values
 
-    def simulate_and_animate(self, t0, y0, tf, dt, controller=None, integrator="euler", save_video=False):
+    def simulate_and_animate(self, t0, y0, tf, dt, controller=None, integrator="euler", save_video=False, fps=25, dpi=72):
         """
-        simulate and animate the pendulum
+        simulate the pendulum and return an animation of the trajectory.
+        The simulation is computed first; the returned object draws it in the browser
+        (instant, with play/pause and a slider). Display it by putting `anim` at the end of a cell.
+        With save_video=True, an mp4 is additionally rendered with matplotlib (slow).
         """
-        self.set_state(t0, y0)
-
-        self.t_values = []
-        self.x_values = []
-        self.tau_values = []
-
-        #fig = plt.figure(figsize=(6,6))
-        #self.animation_ax = plt.axes()
-        fig, (self.animation_ax, self.ps_ax) = plt.subplots(1, 2, figsize=(10, 5), layout="constrained")
-        self.animation_plots = []
-        ee_plot, = self.animation_ax.plot([], [], "o", markersize=25.0, color="blue")
-        bar_plot, = self.animation_ax.plot([], [], "-", lw=5, color="black")
-        #text_plot = self.animation_ax.text(0.1, 0.1, [], xycoords="figure fraction")
-        self.animation_plots.append(ee_plot)
-        self.animation_plots.append(bar_plot)
-
-        num_steps = int(tf / dt)
-        par_dict = {}
-        par_dict["dt"] = dt
-        par_dict["controller"] = controller
-        par_dict["integrator"] = integrator
-        frames = num_steps*[par_dict]
-
-        #ps_fig = plt.figure(figsize=(6,6))
-        #self.ps_ax = plt.axes()
-        #self.ps_plots = []
-        ps_plot, = self.ps_ax.plot([], [], "-", lw=1.0, color="blue")
-        #self.ps_plots.append(ps_plot)
-        self.animation_plots.append(ps_plot)
-
-        animation = FuncAnimation(fig, self._animation_step, frames=frames, init_func=self._animation_init, blit=True, repeat=False, interval=dt*1000)
-        animation2 = None
-        #if phase_plot:
-        #    animation2 = FuncAnimation(fig, self._ps_update, init_func=self._ps_init, blit=True, repeat=False, interval=dt*1000)
-
+        T, X, U = self.simulate(t0, y0, tf, dt, controller=controller, integrator=integrator)
         if save_video:
-            Writer = mplanimation.writers['ffmpeg']
-            writer = Writer(fps=60, bitrate=1800)
-            animation.save('pendulum_swingup.mp4', writer=writer)
-            #if phase_plot:
-            #    Writer2 = mplanimation.writers['ffmpeg']
-            #    writer2 = Writer2(fps=60, bitrate=1800)
-            #    animation2.save('pendulum_swingup_phase.mp4', writer=writer2)
-        #plt.show()
+            self.animate(T, X, fps=fps, dpi=dpi).save('pendulum_swingup.mp4', writer=mplanimation.FFMpegWriter(fps=fps, bitrate=1800))
+        return T, X, U, PendulumAnimation(T, X, self.l)
 
-        return self.t_values, self.x_values, self.tau_values, animation#, animation2
+    def animate(self, T, X, fps=25, dpi=72):
+        """
+        matplotlib animation of a precomputed trajectory (pendulum + phase space), subsampled to roughly
+        `fps` frames per second. Used for saving videos; for viewing in the notebook use PendulumAnimation.
+        """
+        X = np.asarray(X)
+        dt = T[1] - T[0] if len(T) > 1 else 1.0 / fps
+        stride = max(1, int(round(1.0 / (fps * dt))))
+        idx = np.arange(0, len(T), stride)
+        ee_x, ee_y = self.forward_kinematics(X[:, 0])
 
-    def _animation_init(self):
-        """
-        init of the animation plot
-        """
-        self.animation_ax.set_xlim(-1.5*self.l, 1.5*self.l)
-        self.animation_ax.set_ylim(-1.5*self.l, 1.5*self.l)
-        self.animation_ax.set_xlabel("x position [m]")
-        self.animation_ax.set_ylabel("y position [m]")
-        for ap in self.animation_plots:
-            ap.set_data([], [])
+        fig, (ax, ps_ax) = plt.subplots(1, 2, figsize=(10, 5), dpi=dpi, layout="constrained")
+        ax.set_xlim(-1.5*self.l, 1.5*self.l)
+        ax.set_ylim(-1.5*self.l, 1.5*self.l)
+        ax.set_xlabel("x position [m]")
+        ax.set_ylabel("y position [m]")
+        ps_ax.set_xlim(-np.pi, 2*np.pi)
+        ps_ax.set_ylim(-10, 10)
+        ps_ax.set_xlabel("degree [rad]")
+        ps_ax.set_ylabel("velocity [rad/s]")
+        bar_plot, = ax.plot([], [], "-", lw=5, color="black")
+        ee_plot, = ax.plot([], [], "o", markersize=25.0, color="blue")
+        ps_plot, = ps_ax.plot([], [], "-", lw=1.0, color="blue")
+        time_text = ax.text(0.02, 0.95, "", transform=ax.transAxes)
+        # compute the layout once, then freeze it so it is not recomputed for every frame
+        fig.canvas.draw()
+        fig.set_layout_engine("none")
+        plt.close(fig)  # prevent an extra static figure from being shown in the notebook
 
-        self._ps_init()
-        return self.animation_plots
+        artists = [bar_plot, ee_plot, ps_plot, time_text]
 
-    def _animation_step(self, par_dict):
-        """
-        simulation of a single step which also updates the animation plot
-        """
-        dt = par_dict["dt"]
-        controller = par_dict["controller"]
-        integrator = par_dict["integrator"]
-        if controller is not None:
-            tau = controller.get_control_output(self.x)
-        else:
-            tau = 0
-        self.step(tau, dt, integrator=integrator)
-        ee_pos = self.forward_kinematics(self.x[0])
-        #self.animation_plots[0].set_data(ee_pos[0], ee_pos[1])
-        self.animation_plots[0].set_data((ee_pos[0],), (ee_pos[1],))
-        self.animation_plots[1].set_data([0, ee_pos[0]], [0, ee_pos[1]])
+        def update(k):
+            i = idx[k]
+            ee_plot.set_data((ee_x[i],), (ee_y[i],))
+            bar_plot.set_data([0, ee_x[i]], [0, ee_y[i]])
+            ps_plot.set_data(X[:i+1, 0], X[:i+1, 1])
+            time_text.set_text(f"t = {T[i]:.2f} s")
+            return artists
 
-        self._ps_update(0)
-
-        return self.animation_plots
-
-    def _ps_init(self):
-        """
-        init of the phase space animation plot
-        """
-        self.ps_ax.set_xlim(-np.pi, 2*np.pi)
-        self.ps_ax.set_ylim(-10, 10)
-        self.ps_ax.set_xlabel("degree [rad]")
-        self.ps_ax.set_ylabel("velocity [rad/s]")
-        for ap in self.animation_plots:
-            ap.set_data([], [])
-        return self.animation_plots
-
-    def _ps_update(self, i):
-        """
-        update of the phase space animation plot
-        """
-        self.animation_plots[-1].set_data(np.asarray(self.x_values).T[0], np.asarray(self.x_values).T[1])
-        return self.animation_plots
+        return FuncAnimation(fig, update, frames=len(idx), blit=True, repeat=False, interval=1000*stride*dt)
 
     def run_on_hardware_cloud(self, user_token, x0, tf, dt, controller=None, save_video = True):
         client = Client()
